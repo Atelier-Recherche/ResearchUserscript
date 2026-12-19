@@ -1,14 +1,21 @@
 // ==UserScript==
 // @name         WeLib — thème recherche
-// @namespace    http://tampermonkey.net/
-// @version      1.2
-// @description  Nettoie WeLib et applique un thème recherche Baskervville, noir et #953932, compatible clair et sombre
+// @name:fr      WeLib — thème recherche
+// @name:en      WeLib — research theme
+// @namespace    l-atelier.welib-theme
+// @version      1.5
+// @description  Nettoie l'interface WeLib et applique un thème de lecture Baskervville, noir et #953932, compatible clair et sombre.
+// @description:fr Nettoie l'interface WeLib et applique un thème de lecture Baskervville, noir et #953932, compatible clair et sombre. Masque les blocs promotionnels, simplifie les résultats de recherche et centre la recherche sur l'accueil.
+// @description:en Cleans the WeLib interface and applies a Baskervville reading theme in black and #953932, with light and dark support. Hides promotional blocks, simplifies search results, and centers search on the homepage.
 // @author       l'Atelier
-// @match        https://fr.welib.gl/*
+// @license      MIT
 // @match        https://welib.gl/*
 // @match        https://*.welib.gl/*
 // @grant        none
 // @run-at       document-start
+// @compatible   chrome
+// @compatible   firefox
+// @compatible   edge
 // ==/UserScript==
 
 (function () {
@@ -21,6 +28,7 @@
 
     const CSS = `
 html.atr-welib {
+    background: #f6f3ee !important;
     --atr-accent: #953932;
     --atr-accent-hover: #7a2e28;
     --atr-accent-soft: #f3e6e4;
@@ -32,9 +40,11 @@ html.atr-welib {
     --atr-fg: #111111;
     --atr-muted: #4a4540;
     --atr-border: #d4cdc3;
-    --atr-header-bg: #111111;
-    --atr-header-fg: #f6f3ee;
-    --atr-header-muted: #d8d2c8;
+    --atr-header-bg: #fffdf9;
+    --atr-header-fg: #111111;
+    --atr-header-muted: #4a4540;
+    --atr-header-input-bg: #fffdf9;
+    --atr-header-input-border: #d4cdc3;
     --atr-input-bg: #fffdf9;
     --atr-shadow: 0 1px 0 rgba(17, 17, 17, 0.08);
     --atr-font: "Baskervville", "Palatino Linotype", Palatino, "Times New Roman", serif;
@@ -42,6 +52,7 @@ html.atr-welib {
 }
 
 html.atr-welib.dark {
+    background: #000000 !important;
     --atr-accent: #953932;
     --atr-accent-hover: #b34a42;
     --atr-accent-soft: #2a1816;
@@ -56,9 +67,15 @@ html.atr-welib.dark {
     --atr-header-bg: #000000;
     --atr-header-fg: #f3efe9;
     --atr-header-muted: #c8c2b8;
+    --atr-header-input-bg: #1a1a1a;
+    --atr-header-input-border: #3a3a3a;
     --atr-input-bg: #111111;
     --atr-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
     color-scheme: dark;
+}
+
+html.atr-welib:not(.atr-welib-ready) body {
+    visibility: hidden !important;
 }
 
 html.atr-welib,
@@ -113,6 +130,26 @@ html.atr-welib-home body {
     flex-direction: column !important;
 }
 
+html.atr-welib-home body > .header {
+    order: -3 !important;
+}
+
+html.atr-welib-home body > #header-sticky-container {
+    order: -2 !important;
+}
+
+html.atr-welib-home body > main.main {
+    order: -1 !important;
+}
+
+html.atr-welib-home body > #atr-home-search {
+    order: 1 !important;
+}
+
+html.atr-welib-home body > footer {
+    order: 2 !important;
+}
+
 html.atr-welib-home main.main {
     display: none !important;
 }
@@ -164,8 +201,15 @@ html.atr-welib-search #aarecord-list .save-btn-logged-out,
 html.atr-welib-search #aarecord-list .save-btn-logged-in,
 html.atr-welib-search #aarecord-list .save-list-btn-container,
 html.atr-welib-md5 #md5-panel-downloads > div.mt-2.mb-4.rounded-md,
+html.atr-welib-md5 #md5-panel-downloads > div.mt-8.mb-4.rounded-md > .p-4,
 html.atr-welib-md5 #share-prompt-container,
 html.atr-welib-md5 .aarecord-h-wrap,
+html.atr-welib-md5 span[onclick*="openSummarize"],
+html.atr-welib main a[href="/giftcards"],
+html.atr-welib div.w-full.mt-8.mb-8:has(#question),
+html.atr-welib div.w-full.mt-8.mb-8:has(button[onclick*="nextQuestion"]),
+html.atr-welib div.fixed:has(#closePushBanner),
+html.atr-welib div.fixed:has(#enableNotifications),
 html.atr-welib .atr-welib-hide {
     display: none !important;
 }
@@ -324,15 +368,23 @@ html.atr-welib select {
 }
 
 html.atr-welib .header #header-search-q,
-html.atr-welib .header .header-search input[type="search"] {
-    background: #1a1a1a !important;
+html.atr-welib .header .header-search input[type="search"],
+html.atr-welib #header-sticky-container #header-search-q,
+html.atr-welib #header-sticky-container .header-search input[type="search"] {
+    background: var(--atr-header-input-bg) !important;
     color: var(--atr-header-fg) !important;
-    border: 1px solid #3a3a3a !important;
+    border: 1px solid var(--atr-header-input-border) !important;
 }
 
 html.atr-welib .header .lang-globe select,
-html.atr-welib .header select {
+html.atr-welib .header select,
+html.atr-welib #header-sticky-container .lang-globe select,
+html.atr-welib #header-sticky-container select {
     background-color: var(--atr-accent) !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M12 3a14 14 0 0 1 0 18'/%3E%3Cpath d='M12 3a14 14 0 0 0 0 18'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 16px 16px !important;
     color: #ffffff !important;
     border: 1px solid var(--atr-accent) !important;
 }
@@ -380,8 +432,8 @@ html.atr-welib .header a:hover,
 html.atr-welib #header-sticky-container a:hover,
 html.atr-welib.dark .header a:hover,
 html.atr-welib.dark #header-sticky-container a:hover {
-    color: #d47870 !important;
-    -webkit-text-fill-color: #d47870 !important;
+    color: var(--atr-accent) !important;
+    -webkit-text-fill-color: var(--atr-accent) !important;
 }
 
 html.atr-welib footer a,
@@ -586,6 +638,96 @@ html.atr-welib .header-links-right .js-top-menu-account {
     right: 0;
     left: auto;
 }
+
+/* Couvertures : pas d'agrandissement au survol */
+html.atr-welib .book-cover,
+html.atr-welib .book-cover:hover,
+html.atr-welib .book-cover img,
+html.atr-welib .book-cover:hover img {
+    transform: none !important;
+    box-shadow: none !important;
+    transition: none !important;
+}
+
+@media (min-width: 768px) {
+    html.atr-welib .book-cover:hover {
+        transform: none !important;
+        box-shadow: none !important;
+        z-index: 10 !important;
+    }
+}
+
+/* Cartes de recherche */
+html.atr-welib-search #aarecord-list .book-card {
+    cursor: pointer;
+}
+
+html.atr-welib-search #aarecord-list .book-card p:has([title*="/ 5"]) {
+    display: none !important;
+}
+
+html.atr-welib-search #aarecord-list .book-card > div.overflow-x-auto {
+    display: none !important;
+}
+
+html.atr-welib-search #aarecord-list .atr-title-link {
+    display: flex !important;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+html.atr-welib-search #aarecord-list .atr-title-link h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+html.atr-welib-search #aarecord-list .atr-card-source {
+    flex: 0 0 auto;
+    max-width: 34%;
+    margin-top: -2px;
+    color: var(--atr-muted) !important;
+    -webkit-text-fill-color: var(--atr-muted) !important;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+html.atr-welib-search #aarecord-list .atr-meta-row {
+    display: flex !important;
+    align-items: center;
+    gap: 6px;
+}
+
+html.atr-welib-search #aarecord-list .atr-preview-open {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 2px;
+    background: transparent !important;
+    color: var(--atr-accent) !important;
+    cursor: pointer;
+    flex: 0 0 auto;
+}
+
+html.atr-welib-search #aarecord-list .atr-preview-open:hover {
+    color: var(--atr-accent-hover) !important;
+}
+
+html.atr-welib-search #aarecord-list .atr-preview-open svg {
+    width: 16px;
+    height: 16px;
+    display: block;
+}
 `;
 
     function detectPage() {
@@ -642,27 +784,43 @@ html.atr-welib .header-links-right .js-top-menu-account {
             style.id = STYLE_ID;
         }
         if (style.textContent !== CSS) style.textContent = CSS;
+
         const root = document.head || document.documentElement;
         if (root && style.parentNode !== root) root.appendChild(style);
         else if (!style.parentNode && document.documentElement) {
             document.documentElement.appendChild(style);
         }
+
+        if (!document.documentElement) return;
+        if (document.getElementById(STYLE_ID)) {
+            document.documentElement.classList.add('atr-welib-ready');
+        } else {
+            document.documentElement.classList.remove('atr-welib-ready');
+        }
     }
 
-    function hideByText(selector, pattern) {
-        document.querySelectorAll(selector).forEach((el) => {
-            if (pattern.test(el.textContent || '')) {
-                el.classList.add('atr-welib-hide');
-            }
+    function hidePushBanner() {
+        document.querySelectorAll('#closePushBanner, #enableNotifications, #closePushBannerBtn').forEach((el) => {
+            const banner = el.closest('div.fixed') || el.parentElement;
+            if (banner) banner.classList.add('atr-welib-hide');
         });
     }
 
     function hideDynamicBlocks() {
+        hidePushBanner();
         if (detectPage() !== 'md5') return;
 
-        hideByText('#md5-panel-downloads > div', /Téléchargements rapides/i);
-        hideByText('main.main div.w-full.mt-8.mb-8', /UN MOMENT D['’]HONN/i);
-        hideByText('main.main a.group', /Cartes cadeaux Amazon/i);
+        const fastDownloads = document.querySelector('#md5-panel-downloads > div.mt-2.mb-4.rounded-md');
+        if (fastDownloads) fastDownloads.classList.add('atr-welib-hide');
+
+        document.querySelectorAll('#question, button[onclick*="nextQuestion"]').forEach((el) => {
+            const block = el.closest('div.w-full.mt-8.mb-8') || el.closest('div.w-full');
+            if (block) block.classList.add('atr-welib-hide');
+        });
+
+        document.querySelectorAll('main a[href="/giftcards"]').forEach((el) => {
+            el.classList.add('atr-welib-hide');
+        });
 
         const share = document.getElementById('share-prompt-container');
         if (share) share.classList.add('atr-welib-hide');
@@ -670,6 +828,158 @@ html.atr-welib .header-links-right .js-top-menu-account {
         document.querySelectorAll('.aarecord-h-wrap').forEach((wrap) => {
             const section = wrap.parentElement;
             if (section) section.classList.add('atr-welib-hide');
+        });
+
+        document.querySelectorAll('main .flex.justify-between').forEach((row) => {
+            const text = (row.textContent || '').replace(/\s+/g, ' ').trim();
+            if (/^Goodreads:/i.test(text)) {
+                row.classList.add('atr-welib-hide');
+            }
+        });
+
+        document.querySelectorAll('main span[onclick*="openSummarize"]').forEach((el) => {
+            el.classList.add('atr-welib-hide');
+            const row = el.closest('.flex.justify-between');
+            if (row) row.classList.add('atr-welib-hide');
+        });
+
+        const slowHeader = document.querySelector('#md5-panel-downloads > div.mt-8.mb-4.rounded-md > .p-4');
+        if (slowHeader) slowHeader.classList.add('atr-welib-hide');
+    }
+
+    const SOURCE_LABELS = {
+        lgrs: 'Libgen',
+        lgrsnf: 'Libgen',
+        lgrsfic: 'Libgen',
+        lgrsf: 'Libgen',
+        lgli: 'Libgen.li',
+        zlib: 'Z-Library',
+        zlib3: 'Z-Library',
+        ia: 'Internet Archive',
+        ia2: 'Internet Archive',
+        scihub: 'Sci-Hub',
+        duxiu: 'DuXiu',
+        cadal: 'CADAL',
+        magz: 'Magz',
+        nexusstc: 'Nexus/STC',
+        upload: 'Upload',
+        hathi: 'HathiTrust',
+        czech: 'Libgen',
+        ol: 'Open Library'
+    };
+
+    function previewIconSvg() {
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>';
+    }
+
+    function getCardDescription(card) {
+        const desc = card.querySelector('p.line-clamp-2, p.relative.owa');
+        if (!desc) return { desc: null, text: '' };
+        const text = Array.from(desc.childNodes)
+            .filter((node) => node.nodeType === 3)
+            .map((node) => node.textContent.trim())
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return { desc: desc, text: text };
+    }
+
+    function extractCardSource(text) {
+        const match = String(text || '').match(/^([a-z][a-z0-9_]{1,24})\/(.+)$/i);
+        if (!match) return null;
+        const rest = match[2];
+        const looksLikePath = /[\\/]/.test(rest)
+            || /\.(pdf|epub|mobi|djvu|azw3|fb2|cbr|cbz|txt|zip|rar|doc|docx)$/i.test(rest)
+            || rest.length > 8;
+        if (!looksLikePath) return null;
+        const prefix = match[1].toLowerCase();
+        return {
+            prefix: prefix,
+            label: SOURCE_LABELS[prefix] || prefix,
+            path: text
+        };
+    }
+
+    function findCardMeta(card) {
+        return Array.from(card.querySelectorAll('div.overflow-x-auto')).find((el) => {
+            return !el.querySelector('.preview, .file-badge');
+        }) || null;
+    }
+
+    function enhanceSearchCard(card) {
+        if (!card || card.dataset.atrEnhanced === '1') return;
+        card.dataset.atrEnhanced = '1';
+
+        const title = card.querySelector('h2');
+        const titleLink = title && title.closest('a');
+        const info = getCardDescription(card);
+        const source = extractCardSource(info.text);
+
+        if (titleLink) {
+            titleLink.classList.add('atr-title-link');
+            if (source && !titleLink.querySelector('.atr-card-source')) {
+                const badge = document.createElement('span');
+                badge.className = 'atr-card-source';
+                badge.textContent = source.label;
+                badge.title = source.path;
+                titleLink.appendChild(badge);
+            }
+        }
+
+        if (source && info.desc) info.desc.classList.add('atr-welib-hide');
+
+        const meta = findCardMeta(card);
+        const preview = card.querySelector('.preview');
+        if (meta) {
+            meta.classList.add('atr-meta-row');
+            if (preview && !meta.querySelector('.atr-preview-open')) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'atr-preview-open';
+                button.setAttribute('aria-label', 'Aperçu');
+                button.setAttribute('title', 'Aperçu');
+                button.innerHTML = previewIconSvg();
+                meta.appendChild(button);
+            }
+        }
+    }
+
+    function enhanceSearchCards() {
+        if (detectPage() !== 'search') return;
+        bindSearchCardClicks();
+        document.querySelectorAll('#aarecord-list .book-card').forEach(enhanceSearchCard);
+    }
+
+    function bindSearchCardClicks() {
+        const html = document.documentElement;
+        if (!html || html.dataset.atrSearchClicks === '1') return;
+        html.dataset.atrSearchClicks = '1';
+
+        document.addEventListener('click', (event) => {
+            if (detectPage() !== 'search') return;
+
+            const previewBtn = event.target.closest('.atr-preview-open');
+            if (previewBtn) {
+                event.preventDefault();
+                event.stopPropagation();
+                const card = previewBtn.closest('.book-card');
+                const preview = card && card.querySelector('.preview');
+                if (preview) preview.click();
+                return;
+            }
+
+            const card = event.target.closest('#aarecord-list .book-card');
+            if (!card) return;
+            if (event.target.closest('a, button, input, textarea, select, .read-more-btn, .preview')) return;
+
+            const link = card.querySelector('a[href*="/md5/"]');
+            if (!link) return;
+
+            if (event.metaKey || event.ctrlKey || event.shiftKey) {
+                window.open(link.href, '_blank', 'noopener');
+                return;
+            }
+            window.location.href = link.href;
         });
     }
 
@@ -713,18 +1023,20 @@ html.atr-welib .header-links-right .js-top-menu-account {
     function setupHomeSearch() {
         if (detectPage() !== 'home') return;
 
+        const footer = document.querySelector('body > footer');
+        if (!footer || !footer.parentNode) return;
+
         let wrap = document.getElementById('atr-home-search');
         if (!wrap) {
             wrap = document.createElement('div');
             wrap.id = 'atr-home-search';
             wrap.className = 'atr-home-search';
-            const footer = document.querySelector('footer');
-            if (footer && footer.parentNode) footer.parentNode.insertBefore(wrap, footer);
-            else if (document.body) document.body.appendChild(wrap);
-            else return;
+        }
+        if (wrap.parentNode !== footer.parentNode || wrap.nextElementSibling !== footer) {
+            footer.parentNode.insertBefore(wrap, footer);
         }
 
-        const form = document.querySelector('.header-search');
+        const form = document.querySelector('.header .header-search, .header-bar .header-search, #atr-home-search .header-search');
         if (form && form.parentNode !== wrap) wrap.appendChild(form);
 
         const input = document.getElementById('header-search-q');
@@ -741,19 +1053,19 @@ html.atr-welib .header-links-right .js-top-menu-account {
         hideDynamicBlocks();
         relocateAccountControls();
         setupHomeSearch();
+        enhanceSearchCards();
     }
 
     boot();
 
     const observer = new MutationObserver(() => {
         applyRootClass();
-        if (!document.getElementById(STYLE_ID) || !document.getElementById(FONT_ID)) {
-            injectFont();
-            injectStyle();
-        }
+        injectFont();
+        injectStyle();
         hideDynamicBlocks();
         relocateAccountControls();
         setupHomeSearch();
+        enhanceSearchCards();
     });
 
     observer.observe(document.documentElement, { childList: true, subtree: true });
