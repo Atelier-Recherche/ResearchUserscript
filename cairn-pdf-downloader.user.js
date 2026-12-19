@@ -1,13 +1,15 @@
 // ==UserScript==
 // @name         Cairn PDF Downloader
 // @namespace    http://tampermonkey.net/
-// @version      1.8
+// @version      1.10
 // @description  Télécharge et fusionne en un PDF tous les chapitres/articles d'un livre ou d'une revue Cairn
 // @author       You
 // @match        https://shs.cairn.info/*
 // @match        https://*.cairn.info/*
 // @match        https://shs-cairn-info.janus.bis-sorbonne.fr/*
 // @match        https://*.janus.bis-sorbonne.fr/*
+// @match        https://*-cairn-info.ezproxy.campus-condorcet.fr/*
+// @match        https://*.ezproxy.campus-condorcet.fr/*
 // @grant        GM_download
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
@@ -16,6 +18,7 @@
 // @connect      www.cairn.info
 // @connect      shs-cairn-info.janus.bis-sorbonne.fr
 // @connect      *.janus.bis-sorbonne.fr
+// @connect      *.ezproxy.campus-condorcet.fr
 // @connect      cdn.jsdelivr.net
 // @connect      unpkg.com
 // ==/UserScript==
@@ -58,7 +61,8 @@
     function isCairnHostname(hostname) {
         if (!hostname) return false;
         return /(^|\.)cairn\.info$/i.test(hostname) ||
-            /(^|\.)janus\.bis-sorbonne\.fr$/i.test(hostname);
+            /(^|\.)janus\.bis-sorbonne\.fr$/i.test(hostname) ||
+            /(^|\.)ezproxy\.campus-condorcet\.fr$/i.test(hostname);
     }
 
     // Réécrit les liens cairn.info vers l'origine courante (ex: proxy Janus)
@@ -86,51 +90,77 @@
         return toCurrentOriginUrl(href);
     }
 
+    function isSignedFeuilleteurUrl(url) {
+        if (!url) return false;
+        return /pdf-feuilleteur/i.test(url) && /[?&]signature=/i.test(url);
+    }
+
     // Extraire une URL PDF depuis un document HTML de chapitre/article
+    // Ne reconstruit JAMAIS un /pdf non signé (ça masquait les échecs scrape).
     function extractPdfUrlFromDocument(doc) {
-        // Méthode 1: lien caché feuilleteur (ouvrages)
+        // Méthode 1: lien caché feuilleteur (présent surtout avec tab=feuilleteur)
         const pdfLink = doc.getElementById('feuilleteur-url-pdf');
         if (pdfLink && pdfLink.getAttribute('href')) {
-            return normalizeCairnUrl(pdfLink.getAttribute('href'));
+            const url = normalizeCairnUrl(pdfLink.getAttribute('href'));
+            if (url) return url;
         }
 
-        // Méthode 2: window.parametersViewer dans les scripts
+        // Méthode 2: window.parametersViewer.file en string littérale
         const scriptTags = doc.querySelectorAll('script');
         for (let script of scriptTags) {
             const content = script.textContent || '';
-            const match = content.match(/window\.parametersViewer\s*=\s*\{[^}]*file:\s*['"]([^'"]+)['"]/);
-            if (match) {
-                return normalizeCairnUrl(match[1]);
+            const match = content.match(/window\.parametersViewer\s*=\s*\{[\s\S]*?file:\s*['"]([^'"]+)['"]/);
+            if (match && /pdf/i.test(match[1])) {
+                const url = normalizeCairnUrl(match[1]);
+                if (url) return url;
+            }
+            const signed = content.match(
+                /((?:https?:\/\/[^"'?\s]+)?\/article\/[^"'?\s]+\/pdf-feuilleteur\?[^'"\s<]+)/i
+            );
+            if (signed) {
+                const url = normalizeCairnUrl(signed[1]);
+                if (url) return url;
             }
         }
 
-        // Méthode 3: liens pdf-feuilleteur (ouvrages)
+        // Méthode 3: liens pdf-feuilleteur dans le DOM
         const feuilleteurLinks = doc.querySelectorAll('a[href*="pdf-feuilleteur"]');
         if (feuilleteurLinks.length > 0) {
-            return normalizeCairnUrl(feuilleteurLinks[0].getAttribute('href'));
+            const url = normalizeCairnUrl(feuilleteurLinks[0].getAttribute('href'));
+            if (url) return url;
         }
 
-        // Méthode 4: bouton PDF direct des revues/articles (/article/ID/pdf)
+        // Méthode 4: URL signée n'importe où dans le HTML sérialisé (&amp; inclus)
+        const html = doc.documentElement ? doc.documentElement.innerHTML : '';
+        const anywhere = html.match(
+            /((?:https?:\/\/[^"'?\s]+)?\/article\/[^"'&\s<>]+\/pdf-feuilleteur\?[^"'&\s<>]*(?:&amp;|&)[^"'&\s<>]*signature=[a-f0-9]+[^"'\s<>]*)/i
+        );
+        if (anywhere) {
+            const url = normalizeCairnUrl(anywhere[1]);
+            if (url) return url;
+        }
+
+        // Méthode 5: bouton PDF direct revue (/article/ID/pdf) — lien réel dans la page seulement
         const directPdfLinks = doc.querySelectorAll('a[href*="/article/"][href*="/pdf"]');
         for (let link of directPdfLinks) {
             const href = link.getAttribute('href') || '';
-            // Éviter les liens vers pdf-feuilleteur déjà gérés plus haut
             if (href.includes('/pdf') && !href.includes('pdf-feuilleteur')) {
-                return normalizeCairnUrl(href);
-            }
-        }
-
-        // Méthode 5: construire depuis un ID article trouvé dans la page
-        const articleIdElements = doc.querySelectorAll('[x-alt-clipboard]');
-        for (let el of articleIdElements) {
-            const articleId = el.getAttribute('x-alt-clipboard');
-            // IDs article du type CITE_030_0003 (pas seulement le numéro de revue CITE_030)
-            if (articleId && /^[A-Z][A-Z0-9]*_\d+_\d+$/i.test(articleId)) {
-                return buildDirectPdfUrl(articleId);
+                const url = normalizeCairnUrl(href);
+                if (url) return url;
             }
         }
 
         return null;
+    }
+
+    function withFeuilleteurTab(chapterUrl) {
+        try {
+            const u = new URL(chapterUrl);
+            u.searchParams.set('tab', 'feuilleteur');
+            return u.href;
+        } catch (e) {
+            return chapterUrl;
+        }
     }
 
     function isPdfBuffer(buffer) {
@@ -141,11 +171,134 @@
             bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2D; // %PDF-
     }
 
-    function resolvePdfUrl(chapter) {
-        if (chapter.articleId) {
-            return buildDirectPdfUrl(chapter.articleId);
+    // HTML d'une page chapitre (pour en extraire l'URL PDF signée)
+    async function fetchChapterHtml(chapterUrl) {
+        try {
+            const res = await fetch(chapterUrl, {
+                credentials: 'include',
+                headers: {
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+                }
+            });
+            if (res.ok) {
+                return await res.text();
+            }
+            console.warn('[Cairn PDF] fetch HTML chapitre: HTTP', res.status);
+        } catch (e) {
+            console.warn('[Cairn PDF] fetch HTML chapitre échoué:', e.message);
         }
-        throw new Error('ID article manquant pour construire l\'URL PDF');
+
+        if (typeof GM_xmlhttpRequest !== 'function') {
+            throw new Error('Impossible de récupérer la page chapitre');
+        }
+
+        return await new Promise((resolve, reject) => {
+            GM_xmlhttpRequest({
+                method: 'GET',
+                url: chapterUrl,
+                anonymous: false,
+                headers: {
+                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+                },
+                onload: function(res) {
+                    if (res.status >= 200 && res.status < 300) {
+                        resolve(res.responseText);
+                    } else {
+                        reject(new Error('HTTP ' + res.status));
+                    }
+                },
+                onerror: function() {
+                    reject(new Error('Erreur réseau GM_xmlhttpRequest (HTML)'));
+                },
+                ontimeout: function() {
+                    reject(new Error('Timeout GM_xmlhttpRequest (HTML)'));
+                }
+            });
+        });
+    }
+
+    // Après un 1er succès via feuilleteur, éviter les 404 /pdf inutiles sur le reste du livre
+    let preferFeuilleteurOnly = false;
+
+    /**
+     * Cumul des méthodes: /article/ID/pdf (revues), puis scrape feuilleteur signé (ouvrages).
+     * Retourne { url, blob } avec magic %PDF- déjà validé.
+     */
+    async function resolveWorkingPdfUrl(chapter) {
+        const referer = chapter.url || window.location.href;
+        const tried = new Set();
+        const errors = [];
+
+        async function tryCandidate(url, label) {
+            if (!url) {
+                console.warn('[Cairn PDF] candidat vide (' + label + ')');
+                return null;
+            }
+            if (tried.has(url)) {
+                console.warn('[Cairn PDF] candidat déjà tenté (' + label + '):', url);
+                return null;
+            }
+            tried.add(url);
+            try {
+                const blob = await fetchPdfBlobForMerge(url, referer);
+                console.info('[Cairn PDF] PDF OK via', label + ':', url);
+                if (isSignedFeuilleteurUrl(url)) {
+                    preferFeuilleteurOnly = true;
+                }
+                return { url, blob };
+            } catch (e) {
+                errors.push(label + ': ' + e.message);
+                console.warn('[Cairn PDF] candidat échoué (' + label + '):', e.message, url);
+                return null;
+            }
+        }
+
+        async function scrapeFromChapterPage(pageUrl, label) {
+            const html = await fetchChapterHtml(pageUrl);
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const scraped = extractPdfUrlFromDocument(doc);
+            if (!scraped) {
+                console.warn('[Cairn PDF] aucune URL PDF dans le HTML (' + label + '):', pageUrl);
+                return null;
+            }
+            if (!isSignedFeuilleteurUrl(scraped) && /\/pdf(\?|$)/i.test(scraped) && !/pdf-feuilleteur/i.test(scraped)) {
+                // Lien /pdf nu trouvé dans la page: utile pour les revues, déjà couvert en étape 1
+                return tryCandidate(scraped, label + ' /pdf page');
+            }
+            return tryCandidate(scraped, label);
+        }
+
+        // 1) PDF direct revue (sauté si l'ouvrage a déjà prouvé qu'il est feuilleteur-only)
+        if (chapter.articleId && !preferFeuilleteurOnly) {
+            const direct = await tryCandidate(buildDirectPdfUrl(chapter.articleId), 'direct /pdf');
+            if (direct) return direct;
+        }
+
+        // 2) Scrape page chapitre telle quelle
+        if (chapter.url) {
+            try {
+                const fromPlain = await scrapeFromChapterPage(chapter.url, 'scrape');
+                if (fromPlain) return fromPlain;
+            } catch (e) {
+                errors.push('scrape: ' + e.message);
+                console.warn('[Cairn PDF] scrape chapitre échoué:', e.message);
+            }
+
+            // 3) Secours: tab=feuilleteur (expose #feuilleteur-url-pdf signé)
+            try {
+                const feuilUrl = withFeuilleteurTab(chapter.url);
+                if (feuilUrl !== chapter.url) {
+                    await new Promise(resolve => setTimeout(resolve, DELAY_BETWEEN_PAGE_FETCHES));
+                    const fromTab = await scrapeFromChapterPage(feuilUrl, 'scrape tab=feuilleteur');
+                    if (fromTab) return fromTab;
+                }
+            } catch (e) {
+                errors.push('scrape tab: ' + e.message);
+                console.warn('[Cairn PDF] scrape tab=feuilleteur échoué:', e.message);
+            }
+        }
+
+        throw new Error(errors[errors.length - 1] || 'URL PDF signée introuvable pour ce chapitre');
     }
 
     function getDownloadMode() {
@@ -232,7 +385,7 @@
         });
     }
 
-    // Télécharge un PDF sur le disque (sans ouvrir d'onglet)
+    // Télécharge un PDF sur le disque (sans ouvrir d'onglet) — URL déjà connue valide
     async function downloadPdfToDisk(pdfUrl, filename, referer) {
         try {
             return await downloadWithGmDownload(pdfUrl, filename, referer);
@@ -241,6 +394,31 @@
             console.warn('[Cairn PDF]', gmError.message, '→ fallback <a download>');
             await downloadWithAnchorAttribute(pdfUrl, filename);
             return 'anchor-fallback:' + gmError.message;
+        }
+    }
+
+    // Enregistre un blob déjà validé (%PDF-) — évite de sauver du HTML sous extension .pdf
+    async function downloadBlobToDisk(blob, filename) {
+        if (!blob || !(blob instanceof Blob)) {
+            throw new Error('Blob PDF manquant');
+        }
+        const buffer = await blob.arrayBuffer();
+        if (!isPdfBuffer(buffer)) {
+            throw new Error('Blob non-PDF, enregistrement annulé');
+        }
+        const blobUrl = URL.createObjectURL(new Blob([buffer], { type: 'application/pdf' }));
+        try {
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = filename;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            return 'blob';
+        } finally {
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
         }
     }
 
@@ -852,49 +1030,51 @@
             progress: `0/${chapterLinks.length}`
         });
 
-        let shouldMerge = true;
         let successCount = 0;
         let errorCount = 0;
         const errors = [];
         const pdfBlobs = [];
+        preferFeuilleteurOnly = false;
 
-        // Toujours viser la fusion; bascule disque si la lecture mémoire est bloquée
-        const probeUrl = resolvePdfUrl(chapterLinks[0]);
-        const probeReferer = chapterLinks[0].url || window.location.href;
-        const mergeProbe = await canFetchPdfsForMerge(probeUrl, probeReferer);
-        if (!mergeProbe.ok) {
-            shouldMerge = false;
+        // Probe cumulatif (/pdf puis feuilleteur signé) — réutilise le 1er blob
+        let firstResolved = null;
+        try {
+            firstResolved = await resolveWorkingPdfUrl(chapterLinks[0]);
+            console.info('[Cairn PDF] Probe fusion OK via', firstResolved.url);
+        } catch (probeErr) {
             showToast(
-                `Fusion mémoire impossible (${mergeProbe.reason || 'bloqué'}). Téléchargement fichier par fichier…`,
+                `Impossible de récupérer un PDF valide (${probeErr.message}).`,
                 true
             );
-            console.warn('[Cairn PDF] Probe fusion échoué:', mergeProbe.reason, 'URL:', probeUrl);
-        } else {
-            console.info('[Cairn PDF] Probe fusion OK via', probeUrl);
+            console.warn('[Cairn PDF] Probe fusion échoué:', probeErr.message);
+            setButtonState(button, { busy: false, label: DEFAULT_BTN_LABEL, progress: '' });
+            return;
         }
 
         for (let i = 0; i < chapterLinks.length; i++) {
             const chapter = chapterLinks[i];
             try {
-                const pdfUrl = resolvePdfUrl(chapter);
                 const filename = sanitizeFilename(`${chapter.title || `Chapitre-${i + 1}`}.pdf`);
-                const referer = chapter.url || window.location.href;
                 const progress = `${i + 1}/${chapterLinks.length}`;
 
                 setButtonState(button, {
                     busy: true,
-                    label: shouldMerge
-                        ? `Récupération PDF ${progress}…`
-                        : `Téléchargement ${progress}…`,
+                    label: `Récupération PDF ${progress}…`,
                     progress
                 });
 
-                if (shouldMerge) {
-                    const blob = await fetchPdfBlobForMerge(pdfUrl, referer);
-                    pdfBlobs.push({ blob, title: chapter.title || `Chapitre ${i + 1}` });
+                let resolved;
+                if (i === 0 && firstResolved) {
+                    resolved = firstResolved;
+                    firstResolved = null;
                 } else {
-                    await downloadPdfToDisk(pdfUrl, filename, referer);
+                    resolved = await resolveWorkingPdfUrl(chapter);
                 }
+
+                pdfBlobs.push({
+                    blob: resolved.blob,
+                    title: chapter.title || `Chapitre ${i + 1}`
+                });
                 successCount++;
 
                 if (i < chapterLinks.length - 1) {
@@ -906,7 +1086,7 @@
             }
         }
 
-        if (shouldMerge && pdfBlobs.length > 0) {
+        if (pdfBlobs.length > 0) {
             setButtonState(button, {
                 busy: true,
                 label: 'Fusion du PDF complet…',
@@ -916,18 +1096,11 @@
                 await mergePdfs(pdfBlobs, chapterLinks);
             } catch (error) {
                 errors.push(`Fusion: ${error.message}`);
-                // Secours: enregistrer les blobs individuellement
+                // Secours: enregistrer les blobs validés individuellement
                 for (let i = 0; i < pdfBlobs.length; i++) {
                     const filename = sanitizeFilename(`${pdfBlobs[i].title || `Chapitre-${i + 1}`}.pdf`);
                     try {
-                        const blobUrl = URL.createObjectURL(pdfBlobs[i].blob);
-                        const a = document.createElement('a');
-                        a.href = blobUrl;
-                        a.download = filename;
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+                        await downloadBlobToDisk(pdfBlobs[i].blob, filename);
                     } catch (e) {
                         errors.push(`Secours ${filename}: ${e.message}`);
                     }
@@ -938,14 +1111,10 @@
         setButtonState(button, { busy: false, label: DEFAULT_BTN_LABEL, progress: '' });
 
         if (errors.length === 0) {
-            showToast(
-                shouldMerge
-                    ? `PDF fusionné prêt (${successCount} articles).`
-                    : `${successCount} PDF téléchargés.`
-            );
+            showToast(`PDF fusionné prêt (${successCount} articles).`);
         } else {
             showToast(
-                `Terminé: ${successCount} OK, ${errorCount + (errors.some(e => e.startsWith('Fusion:')) ? 0 : 0)} erreur(s). ${errors[0]}`,
+                `Terminé: ${successCount} OK, ${errorCount} erreur(s). ${errors[0]}`,
                 true
             );
             console.warn('[Cairn PDF] Erreurs:', errors);
